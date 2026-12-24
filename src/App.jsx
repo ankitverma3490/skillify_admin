@@ -14,7 +14,13 @@ import {
   Plus,
   Trash2,
   Image as ImageIcon,
-  Globe
+  Globe,
+  Inbox,
+  CreditCard,
+  LifeBuoy,
+  Scissors,
+  Shield,
+  Users
 } from "lucide-react";
 import {
   api,
@@ -25,6 +31,12 @@ import {
 } from "./api/client";
 import LoginPage from "./pages/LoginPage";
 import FranchiseStoresSection from "./components/FranchiseStoresSection";
+import FranchiseLeadsSection from "./components/FranchiseLeadsSection";
+import PlansBillingSection from "./components/PlansBillingSection";
+import SupportDeskSection from "./components/SupportDeskSection";
+import ServicesCatalogSection from "./components/ServicesCatalogSection";
+import PlatformSettingsSection from "./components/PlatformSettingsSection";
+import TeamPermissionsSection from "./components/TeamPermissionsSection";
 import ReviewsEditor from "./components/ReviewsEditor";
 import BlogEditor from "./components/BlogEditor";
 
@@ -58,14 +70,30 @@ const DEFAULT_MINI_WEB = {
   franchiseOpportunities: []
 };
 
-const NAV_ITEMS = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "stores", label: "Franchise Stores", icon: Building2 },
-  { id: "brand", label: "Home & Brand", icon: Sparkles },
-  { id: "offers", label: "Global Offers", icon: Tag },
-  { id: "reviews", label: "Reviews", icon: Star },
-  { id: "blogs", label: "News & Blogs", icon: FileText },
-  { id: "franchise", label: "Franchise Listings", icon: Briefcase }
+const NAV_GROUPS = [
+  {
+    title: "FRANCHISE HQ",
+    items: [
+      { id: "overview", label: "Dashboard", icon: LayoutDashboard },
+      { id: "stores", label: "Franchise Stores", icon: Building2 },
+      { id: "leads", label: "Franchise Leads", icon: Inbox },
+      { id: "plans", label: "Plans & Billing", icon: CreditCard },
+      { id: "support", label: "Support Desk", icon: LifeBuoy },
+      { id: "team", label: "Staff & Permissions", icon: Users },
+      { id: "platform", label: "Platform Settings", icon: Shield }
+    ]
+  },
+  {
+    title: "STYLUXE MINI WEB",
+    items: [
+      { id: "brand", label: "Home & Brand", icon: Sparkles },
+      { id: "services", label: "Services Catalog", icon: Scissors },
+      { id: "offers", label: "Global Offers", icon: Tag },
+      { id: "reviews", label: "Reviews", icon: Star },
+      { id: "blogs", label: "News & Blogs", icon: FileText },
+      { id: "franchise", label: "Franchise Listings", icon: Briefcase }
+    ]
+  }
 ];
 
 const slugify = (v) =>
@@ -91,6 +119,17 @@ export default function App() {
   });
   const [config, setConfig] = useState(DEFAULT_MINI_WEB);
   const [newMomentUrl, setNewMomentUrl] = useState("");
+  const [prefillLead, setPrefillLead] = useState(null);
+  const [hqMember, setHqMember] = useState(null);
+
+  const canAccessTab = (tabId) => {
+    if (!hqMember) return true;
+    const role = String(hqMember.role || "SUPER_ADMIN").toUpperCase();
+    if (role === "SUPER_ADMIN" || role === "ADMIN") return true;
+    if (tabId === "overview") return true;
+    const perms = hqMember.permissions || {};
+    return Array.isArray(perms[tabId]) && perms[tabId].includes("view");
+  };
 
   const isSuperAdmin = session?.user?.systemRole === "SUPER_ADMIN";
 
@@ -111,6 +150,7 @@ export default function App() {
       }
 
       const mw = data?.miniWeb && typeof data.miniWeb === "object" ? data.miniWeb : {};
+      setHqMember(data?.currentHqMember || null);
       setMeta({
         salon: data?.salon || null,
         salons: Array.isArray(data?.salons) ? data.salons : [],
@@ -244,33 +284,46 @@ export default function App() {
             </div>
           </div>
 
-          <nav style={{ marginTop: 18, display: "grid", gap: 4 }}>
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
+          <nav style={{ marginTop: 14, display: "grid", gap: 14, overflowY: "auto", maxHeight: "calc(100vh - 190px)" }}>
+            {NAV_GROUPS.map((group) => {
+              const visibleItems = group.items.filter((item) => canAccessTab(item.id));
+              if (visibleItems.length === 0) return null;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "10px 12px",
-                    borderRadius: 10,
-                    border: "none",
-                    background: active ? "#14532d" : "transparent",
-                    color: active ? "#ffffff" : "#cbd5e1",
-                    fontSize: 13,
-                    fontWeight: active ? 700 : 500,
-                    cursor: "pointer",
-                    textAlign: "left"
-                  }}
-                >
-                  <Icon size={16} />
-                  {item.label}
-                </button>
+              <div key={group.title}>
+                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", color: "#6ee7b7", padding: "0 12px 6px", opacity: 0.8 }}>
+                  {group.title}
+                </div>
+                <div style={{ display: "grid", gap: 3 }}>
+                  {visibleItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                          padding: "9px 12px",
+                          borderRadius: 9,
+                          border: "none",
+                          background: active ? "#14532d" : "transparent",
+                          color: active ? "#ffffff" : "#cbd5e1",
+                          fontSize: 13,
+                          fontWeight: active ? 700 : 500,
+                          cursor: "pointer",
+                          textAlign: "left"
+                        }}
+                      >
+                        <Icon size={15} />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               );
             })}
           </nav>
@@ -463,6 +516,48 @@ export default function App() {
                   salonId={selectedSalonId}
                   branches={meta.branches}
                   isSuperAdmin={isSuperAdmin}
+                  prefillLead={prefillLead}
+                  onClearPrefill={() => setPrefillLead(null)}
+                  onReload={() => loadData(selectedSalonId)}
+                  onStatus={setStatus}
+                />
+              )}
+
+              {/* FRANCHISE LEADS */}
+              {activeTab === "leads" && (
+                <FranchiseLeadsSection
+                  salonId={selectedSalonId}
+                  onConvertToStore={(lead) => {
+                    setPrefillLead(lead);
+                    setActiveTab("stores");
+                  }}
+                  onStatus={setStatus}
+                />
+              )}
+
+              {/* PLANS & BILLING */}
+              {activeTab === "plans" && <PlansBillingSection onStatus={setStatus} />}
+
+              {/* SUPPORT DESK */}
+              {activeTab === "support" && <SupportDeskSection onStatus={setStatus} />}
+
+              {/* HQ STAFF & PERMISSIONS */}
+              {activeTab === "team" && (
+                <TeamPermissionsSection
+                  currentUserId={session?.user?.id}
+                  onStatus={setStatus}
+                />
+              )}
+
+              {/* PLATFORM SETTINGS & AUDIT LOGS */}
+              {activeTab === "platform" && <PlatformSettingsSection onStatus={setStatus} />}
+
+              {/* GLOBAL SERVICES CATALOG */}
+              {activeTab === "services" && (
+                <ServicesCatalogSection
+                  salonId={selectedSalonId}
+                  services={meta.services}
+                  categories={meta.categories}
                   onReload={() => loadData(selectedSalonId)}
                   onStatus={setStatus}
                 />

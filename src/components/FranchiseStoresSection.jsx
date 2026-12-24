@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Building2,
   Plus,
@@ -15,7 +15,8 @@ import {
   X,
   RefreshCw,
   Share2,
-  User
+  User,
+  Power
 } from "lucide-react";
 import { api, formatApiError, FRANCHISE_PANEL_URL } from "../api/client";
 
@@ -63,6 +64,8 @@ export default function FranchiseStoresSection({
   salonId,
   branches = [],
   isSuperAdmin = true,
+  prefillLead = null,
+  onClearPrefill,
   onReload,
   onStatus
 }) {
@@ -75,6 +78,56 @@ export default function FranchiseStoresSection({
   const [credentialsModal, setCredentialsModal] = useState(null);
   const [copiedCreds, setCopiedCreds] = useState(false);
   const [search, setSearch] = useState("");
+  const [togglingId, setTogglingId] = useState("");
+
+  useEffect(() => {
+    if (!prefillLead) return;
+    const notesStr = String(prefillLead.notes || "");
+    const cityMatch = notesStr.match(/City:\s*([^|,\n]+)/i);
+    const stateMatch = notesStr.match(/State:\s*([^|,\n]+)/i);
+    const city = cityMatch?.[1]?.trim() || "";
+    const state = stateMatch?.[1]?.trim() || "";
+    const storeName = city ? `Styluxe Salon – ${city}` : `Styluxe Salon – ${prefillLead.name || "New"}`;
+    setForm({
+      ...EMPTY_FORM,
+      name: storeName,
+      slug: slugify(storeName),
+      locality: city,
+      city,
+      state,
+      phone: prefillLead.phone || "",
+      whatsappNumber: prefillLead.phone || "",
+      email: prefillLead.email || "",
+      ownerName: prefillLead.name || "",
+      ownerEmail: prefillLead.email || "",
+      ownerPhone: prefillLead.phone || "",
+      ownerPassword: generatePassword()
+    });
+    setEditingBranchId(null);
+    setModalMode("create");
+    onClearPrefill?.();
+  }, [prefillLead]);
+
+  const handleToggleStoreStatus = async (branch) => {
+    if (!isSuperAdmin) return;
+    const nextActive = branch.isActive === false;
+    setTogglingId(branch.id);
+    try {
+      await api.patch(`/super-admin/franchise/stores/${branch.id}/status`, {
+        salonId,
+        isActive: nextActive
+      });
+      onStatus?.({
+        error: "",
+        success: `Store "${branch.name}" is now ${nextActive ? "Active (Live on Styluxe Web)" : "Paused (Hidden from Styluxe Web)"}.`
+      });
+      await onReload?.();
+    } catch (err) {
+      onStatus?.({ error: formatApiError(err, "Could not update store status"), success: "" });
+    } finally {
+      setTogglingId("");
+    }
+  };
 
   const openCreate = () => {
     setForm({ ...EMPTY_FORM, ownerPassword: generatePassword() });
@@ -524,7 +577,28 @@ export default function FranchiseStoresSection({
                     cursor: "pointer"
                   }}
                 >
-                  <KeyRound size={13} /> Issue / Share Credentials
+                  <KeyRound size={13} /> Credentials
+                </button>
+                <button
+                  type="button"
+                  disabled={togglingId === branch.id}
+                  onClick={() => handleToggleStoreStatus(branch)}
+                  title={branch.isActive !== false ? "Pause Store" : "Activate Store"}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "7px 10px",
+                    borderRadius: 8,
+                    border: branch.isActive !== false ? "1px solid #fecaca" : "1px solid #bbf7d0",
+                    background: branch.isActive !== false ? "#fef2f2" : "#f0fdf4",
+                    color: branch.isActive !== false ? "#dc2626" : "#15803d",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  <Power size={13} /> {branch.isActive !== false ? "Pause" : "Activate"}
                 </button>
               </div>
             </div>

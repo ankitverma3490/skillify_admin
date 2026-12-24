@@ -1,27 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
+  FileText,
   Plus,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  Eye,
-  Edit3,
-  Image as ImageIcon,
-  Sparkles,
-  Table as TableIcon,
-  Quote,
-  List,
-  BookOpen,
   Search,
-  ChevronDown,
-  ChevronUp,
-  Star
+  Edit2,
+  Trash2,
+  ExternalLink,
+  Star,
+  Image as ImageIcon,
+  X,
+  Globe
 } from "lucide-react";
-import { api } from "../api/client";
-import { formatApiError } from "../api/client";
+import { api, formatApiError } from "../api/client";
+import RichTextEditor from "./RichTextEditor";
 
-const CATEGORIES = [
+const DEFAULT_CATEGORIES = [
   "Hair Care",
   "Skin & Glow",
   "Grooming & Bridal",
@@ -29,290 +22,266 @@ const CATEGORIES = [
   "Beauty & Care"
 ];
 
-const slugify = (value) =>
-  String(value || "")
+const slugify = (v) =>
+  String(v || "")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-export const createEmptyBlog = () => ({
-  id: `blog-${Date.now()}`,
-  title: "",
-  slug: "",
-  subtitle: "",
-  excerpt: "",
-  category: "Hair Care",
-  readTime: "5 min read",
-  date: new Date().toISOString().slice(0, 10),
-  isFeatured: false,
-  status: "published",
-  authorName: "Styluxe Editorial Team",
-  authorRole: "Styluxe Beauty & Research",
-  authorAvatar: "",
-  tags: "Hair Care, Salon Tips",
-  coverImage: "",
-  metaDescription: "",
-  intro: "",
-  keyTakeaway: "",
-  sections: [
-    {
-      id: "section-1",
-      heading: "1. Key Highlights",
-      bodyText: "",
-      bulletPoints: [],
-      quote: "",
-      tableData: null
+function extractHtmlContent(blog) {
+  if (!blog) return "";
+  if (typeof blog.content === "string" && blog.content.trim()) return blog.content;
+  if (blog.content && typeof blog.content === "object" && blog.content.rawHtml) return blog.content.rawHtml;
+  const parts = [];
+  if (blog.intro) parts.push(`<p>${blog.intro}</p>`);
+  if (blog.keyTakeaway) parts.push(`<blockquote><strong>Key Takeaway:</strong> ${blog.keyTakeaway}</blockquote>`);
+  const secs = Array.isArray(blog.sections) ? blog.sections : [];
+  secs.forEach((sec) => {
+    if (sec.heading) parts.push(`<h2>${sec.heading}</h2>`);
+    if (sec.bodyText) {
+      sec.bodyText.split(/\n\s*\n/).forEach((p) => {
+        if (p.trim()) parts.push(`<p>${p.trim()}</p>`);
+      });
     }
-  ],
-  conclusion: ""
-});
-
-const createSampleBlog = () => ({
-  id: `blog-${Date.now()}`,
-  title: "Keratin vs. Hair Botox: Complete Guide for Smooth, Healthy Hair",
-  slug: `keratin-vs-hair-botox-guide-${Date.now().toString().slice(-4)}`,
-  subtitle: "How to choose the right salon smoothing ritual for Indian humidity and lasting shine.",
-  excerpt: "Compare Keratin Smoothing and Deep-Repair Hair Botox across frizz control, longevity, and home aftercare.",
-  category: "Hair Care",
-  readTime: "6 min read",
-  date: new Date().toISOString().slice(0, 10),
-  isFeatured: true,
-  status: "published",
-  authorName: "Styluxe Hair Directors",
-  authorRole: "Senior Styling & Hair Science",
-  authorAvatar: "",
-  tags: "Keratin, Hair Botox, Frizz Control, Hair Spa",
-  coverImage: "",
-  metaDescription: "Compare Keratin Smoothing vs Hair Botox for Indian hair types, monsoon frizz control, and aftercare.",
-  intro: "Choosing between Keratin Smoothing and Hair Botox depends on your hair porosity, styling routine, and how much natural wave you want to retain.",
-  keyTakeaway: "Choose Keratin Smoothing for 3–5 months of sleek humidity protection, or Hair Botox for deep protein-and-lipid repair without altering your natural curl pattern.",
-  sections: [
-    {
-      id: "how-they-work",
-      heading: "1. How Each Treatment Works on Hair Fiber",
-      bodyText: "Keratin coats and seals the outer cuticle to block humidity and reduce blow-dry time by half.\n\nHair Botox penetrates deep inside damaged cortex strands with amino acids, collagen, and botanical oils to restore elasticity and bounce.",
-      bulletPoints: [
-        "Keratin Smoothing: Best for frizzy, unruly, or coarse hair needing sleek manageability.",
-        "Hair Botox: Ideal for bleached, colour-treated, or heat-damaged hair needing intense nourishment.",
-        "Both rituals are 100% safe when performed with authentic salon-grade formulas."
-      ],
-      quote: "Healthy shine starts with diagnosing hair porosity first—never treat every hair texture with the same formula.",
-      tableData: null
-    },
-    {
-      id: "comparison-table",
-      heading: "2. Side-by-Side Comparison",
-      bodyText: "Here is a quick overview to help you decide before your studio consultation:",
-      bulletPoints: [],
-      quote: "",
-      tableData: {
-        headers: ["Parameter", "Keratin Smoothing", "Hair Botox"],
-        rows: [
-          ["Primary Goal", "Frizz control & sleekness", "Deep repair & glossy volume"],
-          ["Effect on Waves", "Relaxes & smooths waves", "Keeps natural movement"],
-          ["Longevity", "3 – 5 Months", "2 – 4 Months"],
-          ["Session Duration", "2.5 – 3 Hours", "1.5 – 2 Hours"]
-        ]
-      }
+    if (Array.isArray(sec.bulletPoints) && sec.bulletPoints.length) {
+      parts.push(`<ul>\n${sec.bulletPoints.map((b) => `  <li>${b}</li>`).join("\n")}\n</ul>`);
     }
-  ],
-  conclusion: "Book a complimentary 10-minute hair diagnostic at your nearest Styluxe Salon so our stylists can customize the ideal ritual for your hair."
-});
+    if (sec.quote) parts.push(`<blockquote>${sec.quote}</blockquote>`);
+  });
+  if (blog.conclusion) parts.push(`<p>${blog.conclusion}</p>`);
+  return parts.join("\n\n");
+}
 
-function normalizeBlogForEditor(raw) {
-  const b = raw || {};
-  const structured = b.content && typeof b.content === "object" ? b.content : null;
-  const sections = Array.isArray(b.sections)
-    ? b.sections
-    : Array.isArray(structured?.sections)
-      ? structured.sections
-      : [];
-
+function normalizeForTable(b, idx) {
   return {
-    ...createEmptyBlog(),
-    ...b,
+    id: b.id || `blog-${idx}`,
+    title: b.title || "Untitled Article",
+    slug: b.slug || slugify(b.title || `article-${idx}`),
     coverImage: b.coverImage || b.image || "",
-    readTime: b.readTime || b.readingTime || "5 min read",
-    date: b.date || b.publishDate || new Date().toISOString().slice(0, 10),
-    authorName: b.authorName || b.author?.name || (typeof b.author === "string" ? b.author : "Styluxe Editorial Team"),
-    authorRole: b.authorRole || b.author?.role || b.authorDesignation || "Styluxe Beauty & Research",
+    category: b.category || "Hair Care",
+    excerpt: b.excerpt || b.subtitle || "",
+    author: typeof b.author === "string" ? b.author : (b.authorName || b.author?.name || "Styluxe Editorial Team"),
+    authorDesignation: b.authorDesignation || b.authorRole || b.author?.role || "Styluxe Beauty & Research",
     authorAvatar: b.authorAvatar || b.author?.avatar || "",
-    tags: Array.isArray(b.tags) ? b.tags.join(", ") : (b.tags || b.seoKeywords || ""),
-    intro: b.intro ?? structured?.intro ?? (typeof b.content === "string" ? b.content : ""),
-    keyTakeaway: b.keyTakeaway ?? structured?.keyTakeaway ?? "",
-    conclusion: b.conclusion ?? structured?.conclusion ?? "",
-    sections: sections.length
-      ? sections.map((sec, idx) => ({
-          id: sec.id || slugify(sec.heading) || `section-${idx + 1}`,
-          heading: sec.heading || "",
-          bodyText: sec.bodyText !== undefined
-            ? sec.bodyText
-            : Array.isArray(sec.body)
-              ? sec.body.join("\n\n")
-              : String(sec.body || ""),
-          bulletPoints: Array.isArray(sec.bulletPoints) ? sec.bulletPoints : [],
-          quote: sec.quote || "",
-          tableData: sec.tableData && Array.isArray(sec.tableData.headers) ? sec.tableData : null
-        }))
-      : [
-          {
-            id: "section-1",
-            heading: "1. Key Highlights",
-            bodyText: "",
-            bulletPoints: [],
-            quote: "",
-            tableData: null
-          }
-        ]
+    readingTime: b.readingTime || b.readTime || "5 min read",
+    content: extractHtmlContent(b),
+    seoTitle: b.seoTitle || "",
+    metaDescription: b.metaDescription || "",
+    seoKeywords: Array.isArray(b.tags) ? b.tags.join(", ") : (b.seoKeywords || b.tags || ""),
+    publishDate: b.publishDate || b.date || new Date().toISOString().split("T")[0],
+    status: b.status || "published",
+    isFeatured: Boolean(b.isFeatured)
   };
 }
 
-export default function MiniWebBlogEditor({ blogs = [], onChange, onStatus }) {
-  const [editingIndex, setEditingIndex] = useState(null);
-  const [mode, setMode] = useState("edit"); // edit | preview
-  const [search, setSearch] = useState("");
+export default function BlogEditor({ blogs = [], onChange, onStatus }) {
+  const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [uploadingCover, setUploadingCover] = useState(false);
-  const [showSeo, setShowSeo] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 8;
 
-  const PAGE_SIZE = 6;
-  const isEditing = editingIndex !== null && blogs[editingIndex];
-  const current = isEditing ? normalizeBlogForEditor(blogs[editingIndex]) : null;
+  // Modals
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [activeFormTab, setActiveFormTab] = useState("content"); // content | image | seo_publishing
+  const [editingIndex, setEditingIndex] = useState(null);
+  const [previewBlog, setPreviewBlog] = useState(null);
+  const [uploadingField, setUploadingField] = useState("");
 
-  const commitCurrent = (updatedBlog) => {
-    if (!isEditing) return;
+  const [formData, setFormData] = useState({
+    title: "",
+    slug: "",
+    coverImage: "",
+    category: "Hair Care",
+    excerpt: "",
+    author: "Styluxe Editorial Team",
+    authorDesignation: "Styluxe Beauty & Research",
+    authorAvatar: "",
+    readingTime: "5 min read",
+    content: "",
+    seoTitle: "",
+    metaDescription: "",
+    seoKeywords: "hair care, styluxe salon, beauty tips",
+    publishDate: new Date().toISOString().split("T")[0],
+    status: "published",
+    isFeatured: false
+  });
+  const [formErrors, setFormErrors] = useState({});
+
+  const normalizedList = useMemo(
+    () => blogs.map((b, idx) => ({ item: normalizeForTable(b, idx), idx })),
+    [blogs]
+  );
+
+  const blogCategories = useMemo(() => {
+    const set = new Set([...DEFAULT_CATEGORIES]);
+    normalizedList.forEach(({ item }) => {
+      if (item.category) set.add(item.category.trim());
+    });
+    if (formData.category) set.add(formData.category.trim());
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [normalizedList, formData.category]);
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return normalizedList
+      .filter(({ item }) => {
+        const matchSearch =
+          !q ||
+          item.title.toLowerCase().includes(q) ||
+          item.excerpt.toLowerCase().includes(q) ||
+          item.author.toLowerCase().includes(q);
+        const matchCat = categoryFilter === "all" || item.category.toLowerCase() === categoryFilter.toLowerCase();
+        const matchStatus = statusFilter === "all" || item.status === statusFilter;
+        return matchSearch && matchCat && matchStatus;
+      })
+      .sort((a, b) => {
+        const featA = a.item.isFeatured ? 1 : 0;
+        const featB = b.item.isFeatured ? 1 : 0;
+        if (featA !== featB) return featB - featA;
+        return new Date(b.item.publishDate || 0).getTime() - new Date(a.item.publishDate || 0).getTime();
+      });
+  }, [normalizedList, searchQuery, categoryFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const handleOpenAdd = () => {
+    setEditingIndex(null);
+    setActiveFormTab("content");
+    setFormData({
+      title: "",
+      slug: "",
+      coverImage: "",
+      category: "Hair Care",
+      excerpt: "",
+      author: "Styluxe Editorial Team",
+      authorDesignation: "Styluxe Beauty & Research",
+      authorAvatar: "",
+      readingTime: "5 min read",
+      content: `<h2>Introduction</h2>\n<p>Share expert salon tips, beauty rituals, or franchise insights with your readers.</p>`,
+      seoTitle: "",
+      metaDescription: "",
+      seoKeywords: "hair care, salon tips, styluxe",
+      publishDate: new Date().toISOString().split("T")[0],
+      status: "published",
+      isFeatured: false
+    });
+    setFormErrors({});
+    setIsFormModalOpen(true);
+  };
+
+  const handleOpenEdit = (idx) => {
+    const item = normalizeForTable(blogs[idx], idx);
+    setEditingIndex(idx);
+    setActiveFormTab("content");
+    setFormData(item);
+    setFormErrors({});
+    setIsFormModalOpen(true);
+  };
+
+  const handleTitleChange = (val) => {
+    setFormData((prev) => ({
+      ...prev,
+      title: val,
+      slug: editingIndex === null ? slugify(val) : prev.slug,
+      seoTitle: !prev.seoTitle ? `${val} | Styluxe Salons` : prev.seoTitle
+    }));
+  };
+
+  const handleToggleFeatured = (idx, e) => {
+    e?.stopPropagation();
     const next = [...blogs];
-    next[editingIndex] = {
-      ...updatedBlog,
-      image: updatedBlog.coverImage || "",
-      readingTime: updatedBlog.readTime || "5 min read"
-    };
+    const nextFeatured = !next[idx]?.isFeatured;
+    next[idx] = { ...next[idx], isFeatured: nextFeatured };
     onChange(next);
-  };
-
-  const updateField = (field, value) => {
-    if (!current) return;
-    const updated = { ...current, [field]: value };
-    if (field === "title" && (!current.slug || current.slug === slugify(current.title))) {
-      updated.slug = slugify(value);
-    }
-    commitCurrent(updated);
-  };
-
-  const handleAddBlank = () => {
-    const fresh = createEmptyBlog();
-    onChange([fresh, ...blogs]);
-    setEditingIndex(0);
-    setMode("edit");
-    setPage(1);
-  };
-
-  const handleAddSample = () => {
-    const sample = createSampleBlog();
-    onChange([sample, ...blogs]);
-    setEditingIndex(0);
-    setMode("edit");
-    setPage(1);
     onStatus?.({
       error: "",
-      success: "Rich sample blog template added! Edit it and click 'Publish Changes' to go live."
+      success: nextFeatured
+        ? "Marked as ★ Featured (displayed on top). Click 'Publish Changes' to save."
+        : "Removed from Featured. Click 'Publish Changes' to save."
     });
   };
 
-  const handleToggleFeatured = (index, e) => {
-    e?.stopPropagation();
-    const next = [...blogs];
-    const isNowFeatured = !next[index]?.isFeatured;
-    next[index] = { ...next[index], isFeatured: isNowFeatured };
-    onChange(next);
-    onStatus?.({
-      error: "",
-      success: isNowFeatured
-        ? "Marked as ★ Featured Article. Click 'Publish Changes' to save."
-        : "Removed from Featured Articles. Click 'Publish Changes' to save."
-    });
+  const handleDelete = (idx) => {
+    const title = blogs[idx]?.title || "this article";
+    if (!window.confirm(`Permanently delete "${title}"? Click 'Publish Changes' afterward to save.`)) return;
+    onChange(blogs.filter((_, i) => i !== idx));
   };
 
-  const handleDelete = (index, e) => {
-    e?.stopPropagation();
-    if (!window.confirm("Delete this blog article? Click 'Publish Changes' afterward to save.")) return;
-    const next = blogs.filter((_, i) => i !== index);
-    onChange(next);
-    if (editingIndex === index) {
-      setEditingIndex(null);
-    } else if (editingIndex !== null && editingIndex > index) {
-      setEditingIndex(editingIndex - 1);
-    }
-  };
-
-  const handleCoverUpload = async (file) => {
-    if (!file || !current) return;
-    setUploadingCover(true);
-    onStatus?.({ error: "", success: "" });
+  const handleUploadImage = async (field, file) => {
+    if (!file) return;
+    setUploadingField(field);
     try {
-      const formData = new FormData();
-      formData.append("image", file);
-      const { data } = await api.post("/upload", formData, {
+      const fd = new FormData();
+      fd.append("image", file);
+      const { data } = await api.post("/upload", fd, {
         headers: { "Content-Type": "multipart/form-data" }
       });
       if (data?.url) {
-        updateField("coverImage", data.url);
-        onStatus?.({
-          error: "",
-          success: "Cover image uploaded to Cloudinary. Click 'Publish Changes' to save."
-        });
+        setFormData((prev) => ({ ...prev, [field]: data.url }));
       }
     } catch (err) {
-      onStatus?.({ error: formatApiError(err, "Failed to upload cover image"), success: "" });
+      onStatus?.({ error: formatApiError(err, "Image upload failed"), success: "" });
     } finally {
-      setUploadingCover(false);
+      setUploadingField("");
     }
   };
 
-  // Section helpers
-  const updateSection = (secIdx, patch) => {
-    if (!current) return;
-    const nextSections = current.sections.map((s, i) => (i === secIdx ? { ...s, ...patch } : s));
-    commitCurrent({ ...current, sections: nextSections });
-  };
+  const handleSaveBlog = (e, statusOverride) => {
+    e?.preventDefault();
+    const errors = {};
+    if (!formData.title.trim()) errors.title = "Article title is required";
+    if (!formData.excerpt.trim()) errors.excerpt = "Short excerpt is required";
+    if (!formData.content.trim()) errors.content = "Article body content is required";
 
-  const addSection = () => {
-    if (!current) return;
-    const nextNum = current.sections.length + 1;
-    commitCurrent({
-      ...current,
-      sections: [
-        ...current.sections,
-        {
-          id: `section-${Date.now()}`,
-          heading: `${nextNum}. New Section`,
-          bodyText: "",
-          bulletPoints: [],
-          quote: "",
-          tableData: null
-        }
-      ]
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      setActiveFormTab("content");
+      return;
+    }
+
+    const finalStatus = statusOverride || formData.status || "published";
+    const record = {
+      id: editingIndex !== null ? blogs[editingIndex]?.id || `blog-${Date.now()}` : `blog-${Date.now()}`,
+      title: formData.title.trim(),
+      slug: formData.slug.trim() || slugify(formData.title),
+      coverImage: formData.coverImage.trim(),
+      image: formData.coverImage.trim(),
+      category: formData.category.trim() || "Hair Care",
+      excerpt: formData.excerpt.trim(),
+      author: formData.author.trim() || "Styluxe Editorial Team",
+      authorName: formData.author.trim() || "Styluxe Editorial Team",
+      authorDesignation: formData.authorDesignation.trim(),
+      authorRole: formData.authorDesignation.trim(),
+      authorAvatar: formData.authorAvatar.trim(),
+      readingTime: formData.readingTime.trim() || "5 min read",
+      readTime: formData.readingTime.trim() || "5 min read",
+      content: formData.content,
+      seoTitle: formData.seoTitle.trim() || `${formData.title.trim()} | Styluxe Salons`,
+      metaDescription: formData.metaDescription.trim() || formData.excerpt.trim(),
+      seoKeywords: formData.seoKeywords.trim(),
+      tags: formData.seoKeywords.trim(),
+      publishDate: formData.publishDate || new Date().toISOString().split("T")[0],
+      date: formData.publishDate || new Date().toISOString().split("T")[0],
+      status: finalStatus,
+      isFeatured: Boolean(formData.isFeatured)
+    };
+
+    const next = [...blogs];
+    if (editingIndex !== null) {
+      next[editingIndex] = record;
+    } else {
+      next.unshift(record);
+    }
+    onChange(next);
+    setIsFormModalOpen(false);
+    onStatus?.({
+      error: "",
+      success: `Article "${record.title}" ${editingIndex !== null ? "updated" : "added"}! Click 'Publish Changes' in the top bar to go live.`
     });
-  };
-
-  const removeSection = (secIdx) => {
-    if (!current || current.sections.length <= 1) return;
-    commitCurrent({
-      ...current,
-      sections: current.sections.filter((_, i) => i !== secIdx)
-    });
-  };
-
-  const moveSection = (secIdx, dir) => {
-    if (!current) return;
-    const target = secIdx + dir;
-    if (target < 0 || target >= current.sections.length) return;
-    const next = [...current.sections];
-    [next[secIdx], next[target]] = [next[target], next[secIdx]];
-    commitCurrent({ ...current, sections: next });
   };
 
   const inputStyle = {
@@ -321,965 +290,594 @@ export default function MiniWebBlogEditor({ blogs = [], onChange, onStatus }) {
     borderRadius: 8,
     border: "1px solid #cbd5e1",
     fontSize: 13,
-    background: "#ffffff",
-    color: "#0f172a",
-    boxSizing: "border-box"
+    background: "#fff",
+    color: "#0f172a"
   };
 
   const labelStyle = {
     display: "block",
     fontSize: 12,
     fontWeight: 600,
-    color: "#475569",
+    color: "#334155",
     marginBottom: 5
   };
 
-  // ==================== VIEW 1: ARTICLES CARD GRID (DEFAULT) ====================
-  if (!isEditing) {
-    const filtered = blogs
-      .map((raw, idx) => ({ blog: normalizeBlogForEditor(raw), idx }))
-      .filter(({ blog }) => {
-        const q = search.trim().toLowerCase();
-        const matchSearch =
-          !q ||
-          (blog.title || "").toLowerCase().includes(q) ||
-          (blog.excerpt || "").toLowerCase().includes(q) ||
-          (blog.category || "").toLowerCase().includes(q);
-        const matchCategory = categoryFilter === "all" || blog.category === categoryFilter;
-        const matchStatus =
-          statusFilter === "all" ||
-          (statusFilter === "featured" && Boolean(blog.isFeatured)) ||
-          (statusFilter === "published" && (blog.status || "published") === "published") ||
-          (statusFilter === "draft" && blog.status === "draft");
-        return matchSearch && matchCategory && matchStatus;
-      });
-
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-    const currentPage = Math.min(page, totalPages);
-    const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-
-    return (
-      <div>
-        {/* Top Action Bar */}
-        <div
+  return (
+    <div>
+      {/* Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "#0f172a" }}>
+            Blog &amp; Articles Management
+          </h2>
+          <p style={{ margin: "3px 0 0", fontSize: 13, color: "#64748b" }}>
+            Publish salon care guides, beauty rituals, and franchise stories directly to Styluxe Web (`/news`).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleOpenAdd}
           style={{
-            background: "#fff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 12,
-            padding: "16px 20px",
-            marginBottom: 16
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 7,
+            padding: "10px 18px",
+            borderRadius: 10,
+            border: "none",
+            background: "#0d3b26",
+            color: "#fff",
+            fontSize: 13,
+            fontWeight: 700,
+            cursor: "pointer"
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 12,
-              marginBottom: 14
-            }}
-          >
-            <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-                News &amp; Blog Articles ({blogs.length})
-              </h3>
-              <p style={{ margin: "2px 0 0", fontSize: 12, color: "#64748b" }}>
-                Click any article card to open the editor, toggle ★ Featured, or create a new post. Click{" "}
-                <strong>Publish Changes</strong> to update Styluxe Web.
-              </p>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={handleAddSample}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "9px 14px",
-                  borderRadius: 8,
-                  border: "1px solid #bbf7d0",
-                  background: "#f0fdf4",
-                  color: "#15803d",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer"
-                }}
-              >
-                <Sparkles size={14} /> + Rich Sample Template
-              </button>
-              <button
-                type="button"
-                onClick={handleAddBlank}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "9px 16px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: "#0d3b26",
-                  color: "#fff",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer"
-                }}
-              >
-                <Plus size={15} /> + New Article
-              </button>
-            </div>
-          </div>
-
-          {/* Search & Filters */}
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <div style={{ position: "relative", flex: "1 1 240px" }}>
-              <Search
-                size={15}
-                style={{
-                  position: "absolute",
-                  left: 11,
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                  color: "#94a3b8"
-                }}
-              />
-              <input
-                style={{ ...inputStyle, paddingLeft: 34 }}
-                placeholder="Search articles by title, excerpt, or category..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </div>
-            <select
-              style={{ ...inputStyle, width: "auto", minWidth: 165 }}
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="all">All Categories</option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <select
-              style={{ ...inputStyle, width: "auto", minWidth: 150 }}
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="all">All Status</option>
-              <option value="published">Published (Live)</option>
-              <option value="draft">Draft</option>
-              <option value="featured">★ Featured Only</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Empty State */}
-        {filtered.length === 0 ? (
-          <div
-            style={{
-              background: "#fff",
-              border: "1px dashed #cbd5e1",
-              borderRadius: 14,
-              padding: "48px 24px",
-              textAlign: "center"
-            }}
-          >
-            <div
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: 12,
-                background: "#f0fdf4",
-                color: "#0d3b26",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 12
-              }}
-            >
-              <BookOpen size={22} />
-            </div>
-            <h4 style={{ margin: "0 0 6px", fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-              {blogs.length === 0 ? "No blog articles yet" : "No articles match your filters"}
-            </h4>
-            <p style={{ margin: "0 auto 18px", maxWidth: 420, fontSize: 13, color: "#64748b" }}>
-              {blogs.length === 0
-                ? "Create your first beauty, hair care, or franchise article to publish on your Styluxe Web /news page."
-                : "Try clearing your search query or switching filters."}
-            </p>
-            {blogs.length === 0 && (
-              <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={handleAddBlank}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "9px 16px",
-                    borderRadius: 8,
-                    border: "none",
-                    background: "#0d3b26",
-                    color: "#fff",
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: "pointer"
-                  }}
-                >
-                  <Plus size={15} /> Create First Article
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddSample}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "9px 16px",
-                    borderRadius: 8,
-                    border: "1px solid #bbf7d0",
-                    background: "#f0fdf4",
-                    color: "#15803d",
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: "pointer"
-                  }}
-                >
-                  <Sparkles size={14} /> Try Sample Template
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {/* Articles Grid */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-                gap: 16
-              }}
-            >
-              {paginated.map(({ blog, idx }) => (
-                <div
-                  key={blog.id || idx}
-                  onClick={() => {
-                    setEditingIndex(idx);
-                    setMode("edit");
-                  }}
-                  style={{
-                    background: "#fff",
-                    border: blog.isFeatured ? "1px solid #f59e0b" : "1px solid #e2e8f0",
-                    borderRadius: 12,
-                    overflow: "hidden",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                    cursor: "pointer",
-                    boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)"
-                  }}
-                >
-                  <div>
-                    {blog.coverImage ? (
-                      <img
-                        src={blog.coverImage}
-                        alt={blog.title || "Article cover"}
-                        style={{ width: "100%", height: 145, objectFit: "cover", display: "block" }}
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          width: "100%",
-                          height: 110,
-                          background: "linear-gradient(135deg, #f0fdf4, #ecfdf5)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          color: "#0d3b26"
-                        }}
-                      >
-                        <BookOpen size={28} opacity={0.45} />
-                      </div>
-                    )}
-
-                    <div style={{ padding: 16 }}>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: "2px 8px",
-                            borderRadius: 6,
-                            background: "#f1f5f9",
-                            color: "#334155"
-                          }}
-                        >
-                          {blog.category || "Beauty & Care"}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: "2px 8px",
-                            borderRadius: 6,
-                            background: (blog.status || "published") === "published" ? "#ecfdf5" : "#f8fafc",
-                            color: (blog.status || "published") === "published" ? "#047857" : "#64748b"
-                          }}
-                        >
-                          {(blog.status || "published") === "published" ? "Published" : "Draft"}
-                        </span>
-                        {blog.isFeatured && (
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: "2px 8px",
-                              borderRadius: 6,
-                              background: "#fef3c7",
-                              color: "#92400e"
-                            }}
-                          >
-                            ★ Featured
-                          </span>
-                        )}
-                      </div>
-
-                      <h4
-                        style={{
-                          margin: "0 0 6px",
-                          fontSize: 15,
-                          fontWeight: 700,
-                          color: "#0f172a",
-                          lineHeight: 1.35
-                        }}
-                      >
-                        {blog.title || "Untitled Article"}
-                      </h4>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 12,
-                          color: "#64748b",
-                          lineHeight: 1.5,
-                          display: "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: "vertical",
-                          overflow: "hidden"
-                        }}
-                      >
-                        {blog.excerpt || blog.subtitle || "Click to write article content..."}
-                      </p>
-                      <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 8 }}>
-                        {blog.date} · {blog.readTime || "5 min read"}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Footer */}
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 8,
-                      padding: "10px 16px",
-                      borderTop: "1px solid #f1f5f9",
-                      background: "#fafbfc"
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingIndex(idx);
-                        setMode("edit");
-                      }}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        padding: "6px 12px",
-                        borderRadius: 7,
-                        border: "1px solid #cbd5e1",
-                        background: "#fff",
-                        color: "#0f172a",
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer"
-                      }}
-                    >
-                      <Edit3 size={13} /> Edit
-                    </button>
-
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <button
-                        type="button"
-                        onClick={(e) => handleToggleFeatured(idx, e)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "6px 10px",
-                          borderRadius: 7,
-                          border: blog.isFeatured ? "1px solid #fcd34d" : "1px solid #e2e8f0",
-                          background: blog.isFeatured ? "#fffbeb" : "#fff",
-                          color: blog.isFeatured ? "#b45309" : "#64748b",
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: "pointer"
-                        }}
-                      >
-                        <Star
-                          size={13}
-                          fill={blog.isFeatured ? "#f59e0b" : "none"}
-                          color={blog.isFeatured ? "#f59e0b" : "#64748b"}
-                        />
-                        {blog.isFeatured ? "Featured" : "Feature"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleDelete(idx, e)}
-                        title="Delete Article"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          padding: "6px 8px",
-                          borderRadius: 7,
-                          border: "1px solid #fecaca",
-                          background: "#fef2f2",
-                          color: "#dc2626",
-                          cursor: "pointer"
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginTop: 18,
-                  padding: "12px 16px",
-                  background: "#fff",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: 10,
-                  fontSize: 13
-                }}
-              >
-                <span style={{ color: "#64748b" }}>
-                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–
-                  {Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length} articles
-                </span>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <button
-                    type="button"
-                    disabled={currentPage <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: 8,
-                      border: "1px solid #cbd5e1",
-                      background: "#fff",
-                      color: "#0f172a",
-                      fontWeight: 600,
-                      fontSize: 12,
-                      cursor: currentPage <= 1 ? "not-allowed" : "pointer",
-                      opacity: currentPage <= 1 ? 0.5 : 1
-                    }}
-                  >
-                    Previous
-                  </button>
-                  <span style={{ fontWeight: 600, color: "#334155", fontSize: 12 }}>
-                    Page {currentPage} of {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={currentPage >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: 8,
-                      border: "1px solid #cbd5e1",
-                      background: "#fff",
-                      color: "#0f172a",
-                      fontWeight: 600,
-                      fontSize: 12,
-                      cursor: currentPage >= totalPages ? "not-allowed" : "pointer",
-                      opacity: currentPage >= totalPages ? 0.5 : 1
-                    }}
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
+          <Plus size={16} /> Write New Article
+        </button>
       </div>
-    );
-  }
 
-  // ==================== VIEW 2: FOCUSED ARTICLE EDITOR ====================
-  return (
-    <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20 }}>
-      {/* Top Bar */}
+      {/* Control Bar */}
       <div
         style={{
+          background: "#fff",
+          border: "1px solid #e2e8f0",
+          borderRadius: 14,
+          padding: "14px 16px",
+          marginBottom: 16,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           flexWrap: "wrap",
-          gap: 12,
-          paddingBottom: 16,
-          marginBottom: 18,
-          borderBottom: "1px solid #e2e8f0"
+          gap: 10
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button
-            type="button"
-            onClick={() => setEditingIndex(null)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "7px 12px",
-              borderRadius: 8,
-              border: "1px solid #cbd5e1",
-              background: "#f8fafc",
-              color: "#0f172a",
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer"
+        <div style={{ position: "relative", flex: "1 1 260px", maxWidth: 360 }}>
+          <Search size={14} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
+          <input
+            type="text"
+            placeholder="Search by article title, author, or excerpt..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
             }}
-          >
-            <ArrowLeft size={14} /> Back to All Articles
-          </button>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-            {current.title || "New Article"}
-          </h3>
+            style={{ ...inputStyle, paddingLeft: 34 }}
+          />
         </div>
 
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <button
-            type="button"
-            onClick={() => setMode("edit")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "7px 12px",
-              borderRadius: 8,
-              border: mode === "edit" ? "1px solid #0d3b26" : "1px solid #cbd5e1",
-              background: mode === "edit" ? "#0d3b26" : "#fff",
-              color: mode === "edit" ? "#fff" : "#334155",
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: "pointer"
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <select
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setCurrentPage(1);
             }}
+            style={{ ...inputStyle, width: "auto", minWidth: 160 }}
           >
-            <Edit3 size={13} /> Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("preview")}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "7px 12px",
-              borderRadius: 8,
-              border: mode === "preview" ? "1px solid #0d3b26" : "1px solid #cbd5e1",
-              background: mode === "preview" ? "#0d3b26" : "#fff",
-              color: mode === "preview" ? "#fff" : "#334155",
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: "pointer"
+            <option value="all">All Categories</option>
+            {blogCategories.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
             }}
+            style={{ ...inputStyle, width: "auto", minWidth: 130 }}
           >
-            <Eye size={13} /> Preview
-          </button>
-          <button
-            type="button"
-            onClick={(e) => handleDelete(editingIndex, e)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "7px 12px",
-              borderRadius: 8,
-              border: "1px solid #fecaca",
-              background: "#fef2f2",
-              color: "#dc2626",
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: "pointer"
-            }}
-          >
-            <Trash2 size={13} /> Delete
-          </button>
+            <option value="all">All Status</option>
+            <option value="published">Published</option>
+            <option value="draft">Draft</option>
+          </select>
         </div>
       </div>
 
-      {mode === "preview" ? (
-        <div style={{ maxWidth: 760, margin: "0 auto", padding: "8px 0" }}>
-          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 999, background: "#f0fdf4", color: "#0d3b26" }}>
-              {current.category}
-            </span>
-            {current.isFeatured && (
-              <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 999, background: "#fef3c7", color: "#92400e" }}>
-                ★ Featured
-              </span>
-            )}
-          </div>
-          <h1 style={{ margin: "0 0 8px", fontSize: 28, lineHeight: 1.25, color: "#0f172a" }}>
-            {current.title || "Untitled Article"}
-          </h1>
-          {current.subtitle && (
-            <p style={{ margin: "0 0 14px", fontSize: 16, color: "#475569" }}>{current.subtitle}</p>
-          )}
-          <div style={{ fontSize: 12, color: "#64748b", marginBottom: 18 }}>
-            By <strong>{current.authorName}</strong> · {current.date} · {current.readTime}
-          </div>
-          {current.coverImage && (
-            <img
-              src={current.coverImage}
-              alt={current.title}
-              style={{ width: "100%", maxHeight: 340, objectFit: "cover", borderRadius: 12, marginBottom: 20 }}
-            />
-          )}
-          {current.intro && <p style={{ fontSize: 15, lineHeight: 1.7, color: "#1e293b" }}>{current.intro}</p>}
-          {current.keyTakeaway && (
-            <div style={{ padding: 16, borderRadius: 10, background: "#f0fdf4", borderLeft: "4px solid #0d3b26", margin: "16px 0" }}>
-              <strong style={{ color: "#0d3b26", fontSize: 13 }}>Key Takeaway:</strong>
-              <p style={{ margin: "4px 0 0", fontSize: 14, color: "#1e293b" }}>{current.keyTakeaway}</p>
-            </div>
-          )}
-          {current.sections.map((sec, i) => (
-            <div key={sec.id || i} style={{ marginTop: 22 }}>
-              {sec.heading && <h2 style={{ fontSize: 20, color: "#0f172a", marginBottom: 8 }}>{sec.heading}</h2>}
-              {sec.bodyText &&
-                sec.bodyText.split(/\n\s*\n/).map((para, pIdx) => (
-                  <p key={pIdx} style={{ fontSize: 15, lineHeight: 1.7, color: "#334155" }}>
-                    {para}
-                  </p>
-                ))}
-              {sec.bulletPoints?.length > 0 && (
-                <ul style={{ paddingLeft: 20, color: "#334155", fontSize: 14, lineHeight: 1.7 }}>
-                  {sec.bulletPoints.map((bp, bIdx) => (
-                    <li key={bIdx}>{bp}</li>
-                  ))}
-                </ul>
+      {/* Articles Table (TeaMaxAdmin Style) */}
+      <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, overflow: "hidden" }}>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <thead>
+              <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0", textAlign: "left", color: "#64748b", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                <th style={{ padding: "12px 16px" }}>Article</th>
+                <th style={{ padding: "12px 14px" }}>Category</th>
+                <th style={{ padding: "12px 14px" }}>Author</th>
+                <th style={{ padding: "12px 14px" }}>Publish Date</th>
+                <th style={{ padding: "12px 14px" }}>Status</th>
+                <th style={{ padding: "12px 16px", textAlign: "right" }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {paginated.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>
+                    <FileText size={36} style={{ opacity: 0.4, marginBottom: 8 }} />
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "#334155" }}>No blog articles found</div>
+                    <div style={{ fontSize: 12, marginTop: 4 }}>Click &ldquo;Write New Article&rdquo; to publish your first salon article.</div>
+                  </td>
+                </tr>
+              ) : (
+                paginated.map(({ item, idx }) => (
+                  <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                    <td style={{ padding: "12px 16px", maxWidth: 380 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        {item.coverImage ? (
+                          <img
+                            src={item.coverImage}
+                            alt={item.title}
+                            style={{ width: 56, height: 42, borderRadius: 8, objectFit: "cover", border: "1px solid #e2e8f0", flexShrink: 0 }}
+                          />
+                        ) : (
+                          <div style={{ width: 56, height: 42, borderRadius: 8, background: "#f0fdf4", color: "#0d3b26", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                            <FileText size={18} />
+                          </div>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span style={{ fontWeight: 700, color: "#0f172a" }}>{item.title}</span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleFeatured(idx, e)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 3,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                fontSize: 10,
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                border: item.isFeatured ? "1px solid #fcd34d" : "1px dashed #cbd5e1",
+                                background: item.isFeatured ? "#fef3c7" : "#fff",
+                                color: item.isFeatured ? "#92400e" : "#64748b"
+                              }}
+                            >
+                              {item.isFeatured ? (
+                                <>
+                                  <Star size={10} fill="#f59e0b" color="#f59e0b" /> Featured
+                                </>
+                              ) : (
+                                "+ Feature"
+                              )}
+                            </button>
+                          </div>
+                          <div style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 320, marginTop: 2 }}>
+                            {item.excerpt}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td style={{ padding: "12px 14px" }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, padding: "3px 9px", borderRadius: 6, background: "#f1f5f9", color: "#334155", border: "1px solid #e2e8f0" }}>
+                        {item.category}
+                      </span>
+                    </td>
+
+                    <td style={{ padding: "12px 14px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                        {item.authorAvatar ? (
+                          <img src={item.authorAvatar} alt={item.author} style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover" }} />
+                        ) : (
+                          <div style={{ width: 24, height: 24, borderRadius: "50%", background: "#e2e8f0", color: "#334155", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            {item.author.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "#334155" }}>{item.author}</span>
+                      </div>
+                    </td>
+
+                    <td style={{ padding: "12px 14px" }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "#334155" }}>{item.publishDate}</div>
+                      <div style={{ fontSize: 11, color: "#94a3b8" }}>{item.readingTime}</div>
+                    </td>
+
+                    <td style={{ padding: "12px 14px" }}>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: "3px 9px",
+                          borderRadius: 999,
+                          background: item.status === "published" ? "#dcfce7" : "#f1f5f9",
+                          color: item.status === "published" ? "#166534" : "#475569"
+                        }}
+                      >
+                        {item.status === "published" ? "Published" : "Draft"}
+                      </span>
+                    </td>
+
+                    <td style={{ padding: "12px 16px", textAlign: "right", whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", gap: 4 }}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleFeatured(idx, e)}
+                          title={item.isFeatured ? "Unfeature" : "Mark as Featured"}
+                          style={{ padding: 6, borderRadius: 7, border: "none", background: item.isFeatured ? "#fffbeb" : "transparent", color: item.isFeatured ? "#f59e0b" : "#94a3b8", cursor: "pointer" }}
+                        >
+                          <Star size={15} fill={item.isFeatured ? "#f59e0b" : "none"} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBlog(item)}
+                          title="Preview Public Article"
+                          style={{ padding: 6, borderRadius: 7, border: "none", background: "transparent", color: "#475569", cursor: "pointer" }}
+                        >
+                          <ExternalLink size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(idx)}
+                          title="Edit Article"
+                          style={{ padding: 6, borderRadius: 7, border: "none", background: "transparent", color: "#0d3b26", cursor: "pointer" }}
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(idx)}
+                          title="Delete Article"
+                          style={{ padding: 6, borderRadius: 7, border: "none", background: "transparent", color: "#dc2626", cursor: "pointer" }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
               )}
-              {sec.quote && (
-                <blockquote style={{ margin: "14px 0", padding: "12px 16px", borderLeft: "3px solid #d97706", background: "#fffbeb", fontStyle: "italic", color: "#78350f" }}>
-                  “{sec.quote}”
-                </blockquote>
-              )}
-            </div>
-          ))}
-          {current.conclusion && (
-            <div style={{ marginTop: 24, paddingTop: 16, borderTop: "1px solid #e2e8f0" }}>
-              <p style={{ fontSize: 15, lineHeight: 1.7, color: "#1e293b", fontWeight: 500 }}>{current.conclusion}</p>
-            </div>
-          )}
+            </tbody>
+          </table>
         </div>
-      ) : (
-        <div style={{ display: "grid", gap: 16 }}>
-          {/* Core Fields */}
-          <div>
-            <label style={labelStyle}>Article Title *</label>
-            <input
-              style={inputStyle}
-              placeholder="e.g. Keratin vs. Hair Botox: Complete Guide"
-              value={current.title}
-              onChange={(e) => updateField("title", e.target.value)}
-            />
-          </div>
 
-          <div>
-            <label style={labelStyle}>Subtitle</label>
-            <input
-              style={inputStyle}
-              placeholder="Short engaging subheadline..."
-              value={current.subtitle}
-              onChange={(e) => updateField("subtitle", e.target.value)}
-            />
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
-            <div>
-              <label style={labelStyle}>URL Slug *</label>
-              <input
-                style={inputStyle}
-                value={current.slug}
-                onChange={(e) => updateField("slug", slugify(e.target.value))}
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>Category</label>
-              <select style={inputStyle} value={current.category} onChange={(e) => updateField("category", e.target.value)}>
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label style={labelStyle}>Publish Date</label>
-              <input type="date" style={inputStyle} value={current.date} onChange={(e) => updateField("date", e.target.value)} />
-            </div>
-            <div>
-              <label style={labelStyle}>Status</label>
-              <select style={inputStyle} value={current.status || "published"} onChange={(e) => updateField("status", e.target.value)}>
-                <option value="published">Published (Live)</option>
-                <option value="draft">Draft (Hidden)</option>
-              </select>
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderTop: "1px solid #e2e8f0", fontSize: 12 }}>
+            <span style={{ color: "#64748b" }}>
+              Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} of {filtered.length} articles
+            </span>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <button type="button" disabled={safePage <= 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} style={{ padding: "5px 11px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}>Previous</button>
+              <span style={{ fontWeight: 600 }}>Page {safePage} / {totalPages}</span>
+              <button type="button" disabled={safePage >= totalPages} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} style={{ padding: "5px 11px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}>Next</button>
             </div>
           </div>
+        )}
+      </div>
 
-          <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, color: "#0f172a", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={Boolean(current.isFeatured)}
-                onChange={(e) => updateField("isFeatured", e.target.checked)}
-              />
-              ★ Featured Article (highlighted on /news &amp; Home Page)
-            </label>
-          </div>
-
-          {/* Cover Image (Cloudinary) */}
+      {/* ADD / EDIT 3-TAB MODAL (Matching TeaMaxAdmin BlogsPage) */}
+      {isFormModalOpen && (
+        <div
+          onClick={() => setIsFormModalOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.55)",
+            backdropFilter: "blur(3px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16
+          }}
+        >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
-              padding: 14,
-              borderRadius: 10,
-              background: "#f8fafc",
-              border: "1px solid #e2e8f0",
+              width: "100%",
+              maxWidth: 880,
+              maxHeight: "92vh",
+              background: "#fff",
+              borderRadius: 16,
+              overflow: "hidden",
               display: "flex",
-              alignItems: "center",
-              gap: 14,
-              flexWrap: "wrap"
+              flexDirection: "column",
+              boxShadow: "0 24px 60px rgba(0,0,0,0.28)"
             }}
           >
-            {current.coverImage ? (
-              <img
-                src={current.coverImage}
-                alt="Cover"
-                style={{ width: 92, height: 64, borderRadius: 8, objectFit: "cover", border: "1px solid #cbd5e1" }}
-              />
-            ) : (
-              <div style={{ width: 92, height: 64, borderRadius: 8, background: "#e2e8f0", color: "#64748b", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <ImageIcon size={22} />
+            {/* Modal Header */}
+            <div style={{ background: "#0d3b26", color: "#fff", padding: "16px 22px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+                  {editingIndex !== null ? `Edit Article: ${formData.title || "Untitled"}` : "Write New Styluxe Blog Article"}
+                </h3>
+                <div style={{ fontSize: 12, color: "#bbf7d0", marginTop: 2 }}>
+                  Compose rich text content, upload media to Cloudinary, and configure SEO &amp; publishing.
+                </div>
               </div>
-            )}
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <label style={labelStyle}>Cover Image (Cloudinary)</label>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <label
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "8px 13px",
-                    borderRadius: 8,
-                    background: "#0d3b26",
-                    color: "#fff",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: uploadingCover ? "not-allowed" : "pointer",
-                    opacity: uploadingCover ? 0.7 : 1
-                  }}
-                >
-                  <ImageIcon size={14} />
-                  {uploadingCover ? "Uploading..." : current.coverImage ? "Change Cover" : "Upload Cover"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{ display: "none" }}
-                    disabled={uploadingCover}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleCoverUpload(file);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                <input
-                  style={{ ...inputStyle, flex: 1, minWidth: 180 }}
-                  placeholder="Or paste Cloudinary image URL..."
-                  value={current.coverImage}
-                  onChange={(e) => updateField("coverImage", e.target.value)}
-                />
-                {current.coverImage && (
-                  <button
-                    type="button"
-                    onClick={() => updateField("coverImage", "")}
-                    style={{ background: "none", border: "none", color: "#dc2626", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Excerpt & Intro */}
-          <div>
-            <label style={labelStyle}>Card Excerpt (Shown on /news &amp; Home Cards)</label>
-            <textarea rows={2} style={inputStyle} value={current.excerpt} onChange={(e) => updateField("excerpt", e.target.value)} />
-          </div>
-
-          <div>
-            <label style={labelStyle}>Opening Introduction</label>
-            <textarea rows={3} style={inputStyle} value={current.intro} onChange={(e) => updateField("intro", e.target.value)} />
-          </div>
-
-          <div>
-            <label style={labelStyle}>Key Takeaway Callout (Optional)</label>
-            <textarea rows={2} style={inputStyle} value={current.keyTakeaway} onChange={(e) => updateField("keyTakeaway", e.target.value)} />
-          </div>
-
-          {/* Sections */}
-          <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#0f172a" }}>
-                Article Sections ({current.sections.length})
-              </h4>
-              <button
-                type="button"
-                onClick={addSection}
-                style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 12px", borderRadius: 8, border: "none", background: "#0d3b26", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
-              >
-                <Plus size={14} /> Add Section
+              <button type="button" onClick={() => setIsFormModalOpen(false)} style={{ background: "rgba(255,255,255,0.14)", color: "#fff", border: "none", borderRadius: "50%", width: 32, height: 32, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={16} />
               </button>
             </div>
 
-            {current.sections.map((sec, sIdx) => (
-              <div key={sec.id || sIdx} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 14, marginBottom: 12, background: "#fafbfc" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <strong style={{ fontSize: 13, color: "#0f172a" }}>Section {sIdx + 1}</strong>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button type="button" onClick={() => moveSection(sIdx, -1)} disabled={sIdx === 0} style={{ padding: 5, borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}>
-                      <ArrowUp size={13} />
-                    </button>
-                    <button type="button" onClick={() => moveSection(sIdx, 1)} disabled={sIdx === current.sections.length - 1} style={{ padding: 5, borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}>
-                      <ArrowDown size={13} />
-                    </button>
-                    {current.sections.length > 1 && (
-                      <button type="button" onClick={() => removeSection(sIdx)} style={{ padding: 5, borderRadius: 6, border: "1px solid #fecaca", background: "#fef2f2", color: "#dc2626", cursor: "pointer" }}>
-                        <Trash2 size={13} />
-                      </button>
-                    )}
-                  </div>
-                </div>
+            {/* 3-Tab Sub-Navigation */}
+            <div style={{ padding: "12px 22px", borderBottom: "1px solid #e2e8f0", display: "flex", gap: 8, background: "#f8fafc", flexWrap: "wrap" }}>
+              {[
+                { id: "content", label: "1. Content & Author" },
+                { id: "image", label: "2. Featured Media" },
+                { id: "seo_publishing", label: "3. SEO & SERP Preview" }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveFormTab(t.id)}
+                  style={{
+                    padding: "8px 14px",
+                    borderRadius: 8,
+                    border: "none",
+                    background: activeFormTab === t.id ? "#0d3b26" : "#fff",
+                    color: activeFormTab === t.id ? "#fff" : "#475569",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    boxShadow: activeFormTab === t.id ? "0 1px 3px rgba(0,0,0,0.12)" : "inset 0 0 0 1px #e2e8f0"
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
 
-                <div style={{ display: "grid", gap: 10 }}>
+            {/* Modal Body */}
+            <form onSubmit={handleSaveBlog} style={{ padding: 22, overflowY: "auto", flex: 1 }}>
+              {/* TAB 1: CONTENT & AUTHOR */}
+              {activeFormTab === "content" && (
+                <div style={{ display: "grid", gap: 14 }}>
                   <div>
-                    <label style={labelStyle}>Section Heading</label>
-                    <input style={inputStyle} value={sec.heading} onChange={(e) => updateSection(sIdx, { heading: e.target.value })} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>Body Paragraphs (separate paragraphs with a blank line)</label>
-                    <textarea rows={4} style={inputStyle} value={sec.bodyText} onChange={(e) => updateSection(sIdx, { bodyText: e.target.value })} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}><List size={12} style={{ verticalAlign: "middle" }} /> Bullet Points (one per line, optional)</label>
-                    <textarea
-                      rows={3}
-                      style={inputStyle}
-                      value={(sec.bulletPoints || []).join("\n")}
-                      onChange={(e) =>
-                        updateSection(sIdx, {
-                          bulletPoints: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean)
-                        })
-                      }
+                    <label style={labelStyle}>Article Title *</label>
+                    <input
+                      style={{ ...inputStyle, borderColor: formErrors.title ? "#dc2626" : "#cbd5e1" }}
+                      placeholder="e.g. Keratin Smoothing vs. Hair Botox: Which Is Right for Indian Hair?"
+                      value={formData.title}
+                      onChange={(e) => handleTitleChange(e.target.value)}
                     />
+                    {formErrors.title && <div style={{ color: "#dc2626", fontSize: 11, marginTop: 4 }}>{formErrors.title}</div>}
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+                    <div>
+                      <label style={labelStyle}>URL Slug</label>
+                      <input style={inputStyle} value={formData.slug} onChange={(e) => setFormData({ ...formData, slug: slugify(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Category</label>
+                      <select style={inputStyle} value={formData.category} onChange={(e) => setFormData({ ...formData, category: e.target.value })}>
+                        {blogCategories.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Reading Time</label>
+                      <input style={inputStyle} placeholder="5 min read" value={formData.readingTime} onChange={(e) => setFormData({ ...formData, readingTime: e.target.value })} />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+                    <div>
+                      <label style={labelStyle}>Author Name</label>
+                      <input style={inputStyle} value={formData.author} onChange={(e) => setFormData({ ...formData, author: e.target.value })} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Author Designation</label>
+                      <input style={inputStyle} value={formData.authorDesignation} onChange={(e) => setFormData({ ...formData, authorDesignation: e.target.value })} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Short Excerpt * (Shown on /news cards)</label>
+                    <textarea
+                      rows={2}
+                      style={{ ...inputStyle, borderColor: formErrors.excerpt ? "#dc2626" : "#cbd5e1" }}
+                      placeholder="1–2 sentence summary of the article..."
+                      value={formData.excerpt}
+                      onChange={(e) => setFormData({ ...formData, excerpt: e.target.value })}
+                    />
+                    {formErrors.excerpt && <div style={{ color: "#dc2626", fontSize: 11, marginTop: 4 }}>{formErrors.excerpt}</div>}
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Article Body Content * (Rich Text / HTML + Inline Cloudinary Images)</label>
+                    <RichTextEditor
+                      value={formData.content}
+                      onChange={(val) => setFormData({ ...formData, content: val })}
+                    />
+                    {formErrors.content && <div style={{ color: "#dc2626", fontSize: 11, marginTop: 4 }}>{formErrors.content}</div>}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: FEATURED MEDIA */}
+              {activeFormTab === "image" && (
+                <div style={{ display: "grid", gap: 18 }}>
+                  <div style={{ padding: 16, borderRadius: 12, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                    <label style={labelStyle}>Featured Cover Image (Cloudinary)</label>
+                    {formData.coverImage && (
+                      <img
+                        src={formData.coverImage}
+                        alt="Cover Preview"
+                        style={{ width: "100%", maxHeight: 240, objectFit: "cover", borderRadius: 10, marginBottom: 12, border: "1px solid #cbd5e1" }}
+                      />
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 8, background: "#0d3b26", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                        <ImageIcon size={14} /> {uploadingField === "coverImage" ? "Uploading..." : "Upload Cover Image"}
+                        <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => { if (e.target.files?.[0]) handleUploadImage("coverImage", e.target.files[0]); e.target.value = ""; }} />
+                      </label>
+                      <input
+                        style={{ ...inputStyle, flex: 1 }}
+                        placeholder="Or paste Cloudinary image URL..."
+                        value={formData.coverImage}
+                        onChange={(e) => setFormData({ ...formData, coverImage: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ padding: 16, borderRadius: 12, background: "#f8fafc", border: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                    {formData.authorAvatar ? (
+                      <img src={formData.authorAvatar} alt="Author" style={{ width: 64, height: 64, borderRadius: "50%", objectFit: "cover", border: "1px solid #cbd5e1" }} />
+                    ) : (
+                      <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#e2e8f0", display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontWeight: 700 }}>
+                        {formData.author?.charAt(0) || "S"}
+                      </div>
+                    )}
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <label style={labelStyle}>Author Avatar (Optional)</label>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "8px 12px", borderRadius: 8, background: "#0d3b26", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                          <ImageIcon size={13} /> {uploadingField === "authorAvatar" ? "Uploading..." : "Upload Avatar"}
+                          <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => { if (e.target.files?.[0]) handleUploadImage("authorAvatar", e.target.files[0]); e.target.value = ""; }} />
+                        </label>
+                        <input
+                          style={{ ...inputStyle, flex: 1 }}
+                          placeholder="Or paste avatar URL..."
+                          value={formData.authorAvatar}
+                          onChange={(e) => setFormData({ ...formData, authorAvatar: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: SEO & SERP PREVIEW */}
+              {activeFormTab === "seo_publishing" && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+                    <div>
+                      <label style={labelStyle}>Publish Date</label>
+                      <input type="date" style={inputStyle} value={formData.publishDate} onChange={(e) => setFormData({ ...formData, publishDate: e.target.value })} />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>Status</label>
+                      <select style={inputStyle} value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
+                        <option value="published">Published (Live)</option>
+                        <option value="draft">Draft (Hidden)</option>
+                      </select>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: 8 }}>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, color: "#92400e", cursor: "pointer" }}>
+                        <input type="checkbox" checked={Boolean(formData.isFeatured)} onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })} />
+                        ★ Feature on Top
+                      </label>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>SEO Title</label>
+                    <input style={inputStyle} value={formData.seoTitle} onChange={(e) => setFormData({ ...formData, seoTitle: e.target.value })} />
                   </div>
                   <div>
-                    <label style={labelStyle}><Quote size={12} style={{ verticalAlign: "middle" }} /> Pull Quote (Optional)</label>
-                    <input style={inputStyle} value={sec.quote || ""} onChange={(e) => updateSection(sIdx, { quote: e.target.value })} />
+                    <label style={labelStyle}>Meta Description</label>
+                    <textarea rows={2} style={inputStyle} value={formData.metaDescription} onChange={(e) => setFormData({ ...formData, metaDescription: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>SEO Keywords (comma-separated)</label>
+                    <input style={inputStyle} value={formData.seoKeywords} onChange={(e) => setFormData({ ...formData, seoKeywords: e.target.value })} />
+                  </div>
+
+                  {/* Live Google SERP Preview */}
+                  <div style={{ padding: 16, borderRadius: 12, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", marginBottom: 8, display: "flex", alignItems: "center", gap: 5 }}>
+                      <Globe size={12} /> Live Google Search Preview
+                    </div>
+                    <div style={{ fontSize: 12, color: "#15803d" }}>
+                      https://www.styluxe.in/news/{formData.slug || "your-article-slug"}
+                    </div>
+                    <div style={{ fontSize: 17, fontWeight: 600, color: "#1d4ed8", margin: "2px 0 4px" }}>
+                      {formData.seoTitle || formData.title || "Your Article Title | Styluxe Salons"}
+                    </div>
+                    <div style={{ fontSize: 13, color: "#475569", lineHeight: 1.5 }}>
+                      {formData.metaDescription || formData.excerpt || "Your article summary will appear here in Google search results."}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              )}
+            </form>
 
-          {/* Conclusion */}
-          <div>
-            <label style={labelStyle}>Conclusion / Closing CTA</label>
-            <textarea rows={3} style={inputStyle} value={current.conclusion} onChange={(e) => updateField("conclusion", e.target.value)} />
-          </div>
-
-          {/* Collapsible Author & SEO */}
-          <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, overflow: "hidden" }}>
-            <button
-              type="button"
-              onClick={() => setShowSeo((v) => !v)}
-              style={{
-                width: "100%",
-                padding: "11px 14px",
-                background: "#f8fafc",
-                border: "none",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                fontSize: 13,
-                fontWeight: 600,
-                color: "#334155",
-                cursor: "pointer"
-              }}
-            >
-              <span>Author, Read Time &amp; SEO Metadata (Optional)</span>
-              {showSeo ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-            </button>
-            {showSeo && (
-              <div style={{ padding: 14, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
-                <div>
-                  <label style={labelStyle}>Author Name</label>
-                  <input style={inputStyle} value={current.authorName} onChange={(e) => updateField("authorName", e.target.value)} />
-                </div>
-                <div>
-                  <label style={labelStyle}>Author Role</label>
-                  <input style={inputStyle} value={current.authorRole} onChange={(e) => updateField("authorRole", e.target.value)} />
-                </div>
-                <div>
-                  <label style={labelStyle}>Read Time</label>
-                  <input style={inputStyle} value={current.readTime} onChange={(e) => updateField("readTime", e.target.value)} />
-                </div>
-                <div>
-                  <label style={labelStyle}>Tags / Keywords (comma-separated)</label>
-                  <input style={inputStyle} value={current.tags} onChange={(e) => updateField("tags", e.target.value)} />
-                </div>
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={labelStyle}>SEO Meta Description</label>
-                  <textarea rows={2} style={inputStyle} value={current.metaDescription} onChange={(e) => updateField("metaDescription", e.target.value)} />
-                </div>
+            {/* Modal Footer */}
+            <div style={{ padding: "14px 22px", borderTop: "1px solid #e2e8f0", background: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <span style={{ fontSize: 12, color: "#64748b" }}>
+                Tab: <strong style={{ textTransform: "capitalize" }}>{activeFormTab.replace("_", " ")}</strong>
+              </span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" onClick={() => setIsFormModalOpen(false)} style={{ padding: "9px 16px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  Cancel
+                </button>
+                <button type="button" onClick={(e) => handleSaveBlog(e, "draft")} style={{ padding: "9px 16px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#f1f5f9", color: "#334155", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  Save Draft
+                </button>
+                <button type="button" onClick={(e) => handleSaveBlog(e, "published")} style={{ padding: "9px 20px", borderRadius: 8, border: "none", background: "#0d3b26", color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                  {editingIndex !== null ? "Update Article" : "Save & Publish"}
+                </button>
               </div>
-            )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIVE ARTICLE PREVIEW MODAL */}
+      {previewBlog && (
+        <div
+          onClick={() => setPreviewBlog(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1050,
+            background: "rgba(15, 23, 42, 0.6)",
+            backdropFilter: "blur(3px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 780, maxHeight: "90vh", background: "#fff", borderRadius: 16, overflow: "hidden", display: "flex", flexDirection: "column" }}
+          >
+            <div style={{ padding: "14px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 14, color: "#0d3b26" }}>Public Article Preview</strong>
+              <button type="button" onClick={() => setPreviewBlog(null)} style={{ background: "#f1f5f9", border: "none", borderRadius: "50%", width: 30, height: 30, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ padding: 24, overflowY: "auto" }}>
+              <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 999, background: "#f0fdf4", color: "#0d3b26" }}>
+                {previewBlog.category}
+              </span>
+              <h1 style={{ margin: "10px 0 8px", fontSize: 26, color: "#0f172a" }}>{previewBlog.title}</h1>
+              <div style={{ fontSize: 12, color: "#64748b", marginBottom: 16 }}>
+                By <strong>{previewBlog.author}</strong> · {previewBlog.publishDate} · {previewBlog.readingTime}
+              </div>
+              {previewBlog.coverImage && (
+                <img src={previewBlog.coverImage} alt={previewBlog.title} style={{ width: "100%", maxHeight: 320, objectFit: "cover", borderRadius: 12, marginBottom: 18 }} />
+              )}
+              <div
+                style={{ fontSize: 15, lineHeight: 1.75, color: "#1e293b" }}
+                dangerouslySetInnerHTML={{ __html: previewBlog.content || `<p>${previewBlog.excerpt}</p>` }}
+              />
+            </div>
           </div>
         </div>
       )}
